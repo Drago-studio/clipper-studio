@@ -27,7 +27,8 @@ const FACEBOOK_GRAPH_VERSION = 'v27.0';
 // the HTTP fallback remains available; when using a public HTTPS tunnel, set
 // CLIPPER_FACEBOOK_REDIRECT_URI to the exact public callback URL registered in Meta.
 const FACEBOOK_REDIRECT_HOST = process.env.CLIPPER_FACEBOOK_HOST || 'clipper.localhost';
-const FACEBOOK_REDIRECT_URI = process.env.CLIPPER_FACEBOOK_REDIRECT_URI || `http://${FACEBOOK_REDIRECT_HOST}:${PORT}/api/facebook/callback`;
+const DEFAULT_FACEBOOK_REDIRECT_URI = process.env.CLIPPER_FACEBOOK_REDIRECT_URI || `http://${FACEBOOK_REDIRECT_HOST}:${PORT}/api/facebook/callback`;
+const CLOUDFLARED_BINARY = process.env.CLOUDFLARED_PATH || '';
 const FACEBOOK_OAUTH_SCOPES = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts'];
 const SAMPLE_NAME = 'AQNjpNSmAtqIxoWHfZtRw5WG0ZK7ZdQSNnylE7kkXct8GQSOVgVpqoy7_4__ThH1sUEPQdHnGz2aqcXECa9xoznhz2vUDOtyAga3idtMwQ.mp4';
 const SAMPLE_PATH = path.join(ROOT, SAMPLE_NAME);
@@ -68,6 +69,17 @@ const automationRuntime = {
   timer: null,
   captureId: '',
 };
+const tunnelRuntime = {
+  running: false,
+  starting: false,
+  stopping: false,
+  pid: 0,
+  mode: 'quick',
+  publicUrl: '',
+  lastError: '',
+  startedAt: '',
+  child: null,
+};
 let automationSaveChain = Promise.resolve();
 let automationData = loadAutomationData();
 automationRuntime.enabled = Boolean(automationData.settings.enabled);
@@ -106,6 +118,190 @@ function normalizePublishTarget(value, fallback = 'both') {
   return ['facebook', 'youtube', 'both'].includes(value) ? value : fallback;
 }
 
+function normalizeCloudflareMode(value) {
+  return ['quick', 'named', 'token'].includes(value) ? value : 'quick';
+}
+
+function normalizePublicTunnelUrl(value) {
+  const raw = String(value || '').trim().replace(/\/+$/, '');
+  if (!raw) return '';
+  try {
+    const parsed = new URL(raw);
+    if (!['https:', 'http:'].includes(parsed.protocol)) return '';
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return '';
+  }
+}
+
+function getFacebookRedirectUri() {
+  if (process.env.CLIPPER_FACEBOOK_REDIRECT_URI) return process.env.CLIPPER_FACEBOOK_REDIRECT_URI;
+  const publicBase = normalizePublicTunnelUrl(tunnelRuntime.publicUrl || automationData?.settings?.cloudflarePublicUrl);
+  if (publicBase) return `${publicBase}/api/facebook/callback`;
+  return DEFAULT_FACEBOOK_REDIRECT_URI;
+}
+
+function resolveCloudflaredBinary() {
+  if (CLOUDFLARED_BINARY && fs.existsSync(CLOUDFLARED_BINARY)) return CLOUDFLARED_BINARY;
+  const localAppData = process.env.LOCALAPPDATA || '';
+  const candidates = [
+    path.join(localAppData, 'Programs', 'cloudflared', 'cloudflared.exe'),
+    path.join(localAppData, 'Microsoft', 'WinGet', 'Links', 'cloudflared.exe'),
+    path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'cloudflared', 'cloudflared.exe'),
+    path.join(process.env.ProgramFiles || 'C:\\Program Files', 'cloudflared', 'cloudflared.exe'),
+  ];
+  for (const candidate of candidates) {
+    if (candidate && fs.existsSync(candidate)) return candidate;
+  }
+  return CLOUDFLARED_BINARY || 'cloudflared';
+}
+
+function getCloudflareStatus() {
+  const settings = automationData.settings;
+  const configuredUrl = normalizePublicTunnelUrl(settings.cloudflarePublicUrl);
+  const publicUrl = tunnelRuntime.publicUrl || (tunnelRuntime.running && settings.cloudflareMode !== 'quick' ? configuredUrl : '');
+  return {
+    running: tunnelRuntime.running,
+    starting: tunnelRuntime.starting,
+    mode: tunnelRuntime.running ? tunnelRuntime.mode : settings.cloudflareMode,
+    publicUrl,
+    mobileUrl: publicUrl ? `${publicUrl}/mobile` : '',
+    lastError: tunnelRuntime.lastError,
+    startedAt: tunnelRuntime.startedAt,
+    autoStart: Boolean(settings.cloudflareAutoStart),
+    tunnelName: settings.cloudflareTunnelName || '',
+    tokenSet: Boolean(settings.cloudflareTunnelToken),
+    configuredPublicUrl: configuredUrl,
+  };
+}
+
+function stopCloudflareTunnel() {
+  const child = tunnelRuntime.child;
+  tunnelRuntime.stopping = true;
+  tunnelRuntime.starting = false;
+  tunnelRuntime.running = false;
+  tunnelRuntime.publicUrl = '';
+  tunnelRuntime.pid = 0;
+  tunnelRuntime.child = null;
+  if (!child || child.killed) {
+    tunnelRuntime.stopping = false;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      tunnelRuntime.stopping = false;
+      resolve();
+    };
+    const timer = setTimeout(() => {
+      if (process.platform === 'win32' && child.pid) {
+        const killer = spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+        killer.once('exit', finish);
+        killer.once('error', finish);
+      } else {
+        try { child.kill('SIGKILL'); } catch {}
+        finish();
+      }
+    }, 2500);
+    child.once('exit', () => {
+      clearTimeout(timer);
+      finish();
+    });
+    try {
+      child.kill('SIGTERM');
+    } catch {
+      clearTimeout(timer);
+      finish();
+    }
+  });
+}
+
+async function startCloudflareTunnel({ restart = false } = {}) {
+  if (restart && tunnelRuntime.child) await stopCloudflareTunnel();
+  if (tunnelRuntime.child && (tunnelRuntime.running || tunnelRuntime.starting)) {
+    return getCloudflareStatus();
+  }
+  const settings = automationData.settings;
+  const mode = normalizeCloudflareMode(settings.cloudflareMode);
+  let args;
+  if (mode === 'token') {
+    const token = String(settings.cloudflareTunnelToken || '').trim();
+    if (!token) throw new Error('Save your Cloudflare Tunnel token first.');
+    args = ['tunnel', '--no-autoupdate', 'run', '--token', token];
+  } else if (mode === 'named') {
+    const tunnelName = String(settings.cloudflareTunnelName || '').trim();
+    if (!tunnelName) throw new Error('Save your Cloudflare Tunnel name first.');
+    args = ['tunnel', '--no-autoupdate', 'run', tunnelName];
+  } else {
+    args = ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${PORT}`];
+  }
+
+  const binary = resolveCloudflaredBinary();
+  tunnelRuntime.stopping = false;
+  tunnelRuntime.starting = true;
+  tunnelRuntime.running = true;
+  tunnelRuntime.mode = mode;
+  tunnelRuntime.publicUrl = mode === 'quick' ? '' : normalizePublicTunnelUrl(settings.cloudflarePublicUrl);
+  tunnelRuntime.lastError = '';
+  tunnelRuntime.startedAt = new Date().toISOString();
+
+  const child = spawn(binary, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  tunnelRuntime.child = child;
+  tunnelRuntime.pid = child.pid || 0;
+
+  let logTail = '';
+  const handleOutput = (chunk) => {
+    const text = chunk.toString('utf8');
+    logTail = `${logTail}${text}`.slice(-4000);
+    for (const line of text.split(/\r?\n/)) {
+      if (/\bERR\b|failed to request quick Tunnel/i.test(line)) continue;
+      const urlMatch = line.match(/https:\/\/([a-z0-9-]+)\.trycloudflare\.com/i);
+      const subdomain = urlMatch?.[1]?.toLowerCase() || '';
+      if (urlMatch && subdomain && !['api', 'www', 'update', 'metrics'].includes(subdomain) && tunnelRuntime.child === child) {
+        tunnelRuntime.publicUrl = urlMatch[0];
+        tunnelRuntime.starting = false;
+        tunnelRuntime.lastError = '';
+        console.log(`Cloudflare Tunnel ready: ${tunnelRuntime.publicUrl}`);
+      } else if (/Registered tunnel connection/i.test(line) && tunnelRuntime.child === child) {
+        tunnelRuntime.starting = false;
+        tunnelRuntime.lastError = '';
+        console.log(`Cloudflare Tunnel connected (${mode}).`);
+      }
+    }
+  };
+
+  child.stdout?.on('data', handleOutput);
+  child.stderr?.on('data', handleOutput);
+
+  child.once('error', (error) => {
+    if (tunnelRuntime.child !== child) return;
+    tunnelRuntime.running = false;
+    tunnelRuntime.starting = false;
+    tunnelRuntime.pid = 0;
+    tunnelRuntime.child = null;
+    tunnelRuntime.lastError = error.code === 'ENOENT'
+      ? 'cloudflared.exe was not found. Install cloudflared or set CLOUDFLARED_PATH.'
+      : (error.message || 'Could not start Cloudflare Tunnel.');
+  });
+
+  child.once('exit', (code) => {
+    if (tunnelRuntime.child !== child) return;
+    const wasStopping = tunnelRuntime.stopping;
+    tunnelRuntime.running = false;
+    tunnelRuntime.starting = false;
+    tunnelRuntime.pid = 0;
+    tunnelRuntime.child = null;
+    if (!wasStopping && code !== 0) {
+      const lastLine = logTail.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(-1)[0] || '';
+      tunnelRuntime.lastError = lastLine || `cloudflared exited with code ${code}.`;
+    }
+  });
+
+  return getCloudflareStatus();
+}
+
 function getDefaultPublishTarget(data) {
   const hasYoutube = Boolean(data?.tokens?.refresh_token);
   const hasFacebook = Boolean(data?.facebook?.selectedPageId);
@@ -132,6 +328,11 @@ function loadAutomationData() {
       facebookUploadCap: FACEBOOK_REELS_24H_CAP,
       remoteAccessEnabled: false,
       accessPin: '',
+      cloudflareAutoStart: true,
+      cloudflareMode: 'quick',
+      cloudflareTunnelName: '',
+      cloudflareTunnelToken: '',
+      cloudflarePublicUrl: '',
     },
     tokens: null,
     facebook: {
@@ -156,6 +357,11 @@ function loadAutomationData() {
     settings.facebookUploadCap = clampUploadCap(saved.settings?.facebookUploadCap, FACEBOOK_REELS_24H_CAP, FACEBOOK_MAX_UPLOAD_CAP);
     settings.remoteAccessEnabled = Boolean(saved.settings?.remoteAccessEnabled);
     settings.accessPin = String(saved.settings?.accessPin || '');
+    settings.cloudflareAutoStart = saved.settings?.cloudflareAutoStart === undefined ? true : Boolean(saved.settings.cloudflareAutoStart);
+    settings.cloudflareMode = normalizeCloudflareMode(saved.settings?.cloudflareMode);
+    settings.cloudflareTunnelName = String(saved.settings?.cloudflareTunnelName || '').trim();
+    settings.cloudflareTunnelToken = String(saved.settings?.cloudflareTunnelToken || '').trim();
+    settings.cloudflarePublicUrl = normalizePublicTunnelUrl(saved.settings?.cloudflarePublicUrl);
     const legacyUploadTimes = Array.isArray(saved.facebook?.uploadTimes)
       ? saved.facebook.uploadTimes.map(Number).filter(Number.isFinite).slice(-100)
       : [];
@@ -1674,13 +1880,14 @@ function getAutonomyStatus() {
       name: page.name,
       canCreateContent: (page.tasks || []).includes('CREATE_CONTENT'),
     })),
-    facebookRedirectUri: FACEBOOK_REDIRECT_URI,
+    facebookRedirectUri: getFacebookRedirectUri(),
     facebookUploadsLast24Hours: getFacebookUploadsInLast24Hours(facebookPage?.id),
     facebookUploadCap: fbCap,
     facebookMaxUploadCap: FACEBOOK_MAX_UPLOAD_CAP,
     facebookFreeTierLimit: FACEBOOK_FREE_TIER_REELS_PER_24H,
     remoteAccessEnabled: Boolean(settings.remoteAccessEnabled),
     pinRequired: Boolean(getConfiguredPin()),
+    cloudflare: getCloudflareStatus(),
     settings: {
       intervalMinutes: Number(settings.intervalMinutes || 60),
       captureMinutes: Number(settings.captureMinutes || 10),
@@ -1691,6 +1898,10 @@ function getAutonomyStatus() {
       youtubeUploadCap: ytCap,
       facebookUploadCap: fbCap,
       remoteAccessEnabled: Boolean(settings.remoteAccessEnabled),
+      cloudflareAutoStart: Boolean(settings.cloudflareAutoStart),
+      cloudflareMode: normalizeCloudflareMode(settings.cloudflareMode),
+      cloudflareTunnelName: settings.cloudflareTunnelName || '',
+      cloudflarePublicUrl: normalizePublicTunnelUrl(settings.cloudflarePublicUrl),
     },
   };
 }
@@ -1719,6 +1930,21 @@ async function saveAutonomySettings(req, res) {
     const accessPin = body.clearAccessPin
       ? ''
       : (String(body.accessPin || '').trim() || current.accessPin || '');
+    const cloudflareAutoStart = body.cloudflareAutoStart !== undefined
+      ? Boolean(body.cloudflareAutoStart)
+      : Boolean(current.cloudflareAutoStart);
+    const cloudflareMode = body.cloudflareMode !== undefined
+      ? normalizeCloudflareMode(body.cloudflareMode)
+      : normalizeCloudflareMode(current.cloudflareMode);
+    const cloudflareTunnelName = body.cloudflareTunnelName !== undefined
+      ? String(body.cloudflareTunnelName || '').trim()
+      : String(current.cloudflareTunnelName || '').trim();
+    const cloudflareTunnelToken = body.clearCloudflareToken
+      ? ''
+      : (String(body.cloudflareTunnelToken || '').trim() || current.cloudflareTunnelToken || '');
+    const cloudflarePublicUrl = body.cloudflarePublicUrl !== undefined
+      ? normalizePublicTunnelUrl(body.cloudflarePublicUrl)
+      : normalizePublicTunnelUrl(current.cloudflarePublicUrl);
     automationData.settings = {
       ...current,
       apiKey: String(body.apiKey || '').trim() || current.apiKey || '',
@@ -1736,6 +1962,11 @@ async function saveAutonomySettings(req, res) {
       facebookUploadCap,
       remoteAccessEnabled,
       accessPin,
+      cloudflareAutoStart,
+      cloudflareMode,
+      cloudflareTunnelName,
+      cloudflareTunnelToken,
+      cloudflarePublicUrl,
     };
     await persistAutomationData();
     sendJson(res, 200, { status: getAutonomyStatus(), message: 'Autonomous settings saved on this computer.' });
@@ -1856,11 +2087,12 @@ function connectFacebook(res) {
     if (Date.now() - pending.createdAt > 10 * 60 * 1000) FACEBOOK_OAUTH_STATES.delete(oldState);
   }
   const state = crypto.randomBytes(24).toString('hex');
-  FACEBOOK_OAUTH_STATES.set(state, { createdAt: Date.now() });
+  const redirectUri = getFacebookRedirectUri();
+  FACEBOOK_OAUTH_STATES.set(state, { createdAt: Date.now(), redirectUri });
   const authorization = new URL(`https://www.facebook.com/${FACEBOOK_GRAPH_VERSION}/dialog/oauth`);
   authorization.search = new URLSearchParams({
     client_id: metaAppId,
-    redirect_uri: FACEBOOK_REDIRECT_URI,
+    redirect_uri: redirectUri,
     response_type: 'code',
     scope: FACEBOOK_OAUTH_SCOPES.join(','),
     state,
@@ -1883,7 +2115,7 @@ async function finishFacebookConnect(res, url) {
     const shortToken = await facebookGraphRequest('/oauth/access_token', 'GET', {
       client_id: metaAppId,
       client_secret: metaAppSecret,
-      redirect_uri: FACEBOOK_REDIRECT_URI,
+      redirect_uri: pending.redirectUri || getFacebookRedirectUri(),
       code: url.searchParams.get('code'),
     });
     if (!shortToken.data.access_token) throw new Error('Meta did not return a Facebook access token.');
@@ -2166,7 +2398,8 @@ function applyCorsHeaders(req, res) {
   const origin = String(req.headers.origin || '');
   const isCapacitorOrigin = ['capacitor://localhost', 'https://localhost', 'http://localhost'].includes(origin)
     || /^https?:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(origin);
-  if (origin && (isCapacitorOrigin || automationData.settings.remoteAccessEnabled)) {
+  const tunnelOrigin = normalizePublicTunnelUrl(tunnelRuntime.publicUrl || automationData?.settings?.cloudflarePublicUrl);
+  if (origin && (isCapacitorOrigin || origin === tunnelOrigin || automationData.settings.remoteAccessEnabled)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
@@ -2185,7 +2418,10 @@ function isPinAuthorized(req, pathname) {
   if (!pathname.startsWith('/api/')) return true;
   if (['/api/mobile/ping', '/api/youtube/callback', '/api/facebook/callback'].includes(pathname)) return true;
   const origin = String(req.headers.origin || '');
-  const isLocalBrowser = isLoopbackAddress(req.socket?.remoteAddress)
+  const host = String(req.headers.host || '');
+  const forwarded = Boolean(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for']);
+  const isLocalHost = !host || /^(?:127\.0\.0\.1|localhost)(?::\d+)?$/i.test(host);
+  const isLocalBrowser = !forwarded && isLocalHost && isLoopbackAddress(req.socket?.remoteAddress)
     && (!origin || origin === `http://127.0.0.1:${PORT}` || origin === `http://localhost:${PORT}`);
   if (isLocalBrowser && !req.headers['x-clipper-pin']) return true;
   const provided = String(req.headers['x-clipper-pin'] || '');
@@ -2277,6 +2513,18 @@ const server = http.createServer((req, res) => {
     }
     if (pathname === '/api/autonomy/config') {
       void saveAutonomySettings(req, res);
+      return;
+    }
+    if (pathname === '/api/cloudflare/start') {
+      void startCloudflareTunnel({ restart: true })
+        .then(() => sendJson(res, 200, { status: getAutonomyStatus() }))
+        .catch((error) => sendJson(res, 400, { error: error.message || 'Could not start Cloudflare Tunnel.' }));
+      return;
+    }
+    if (pathname === '/api/cloudflare/stop') {
+      void stopCloudflareTunnel()
+        .then(() => sendJson(res, 200, { status: getAutonomyStatus() }))
+        .catch((error) => sendJson(res, 500, { error: error.message || 'Could not stop Cloudflare Tunnel.' }));
       return;
     }
     if (pathname === '/api/facebook/page') {
@@ -2447,6 +2695,11 @@ server.listen(PORT, LISTEN_HOST, () => {
     const resumeTimer = setTimeout(() => { void runAutomationCycle(); }, 1500);
     resumeTimer.unref();
   }
+  if (automationData.settings.cloudflareAutoStart || process.env.CLIPPER_CLOUDFLARE_AUTO === '1') {
+    void startCloudflareTunnel().catch((error) => {
+      tunnelRuntime.lastError = error.message || 'Could not start Cloudflare Tunnel automatically.';
+    });
+  }
 });
 
 server.on('error', (error) => {
@@ -2464,6 +2717,7 @@ async function closeServer() {
   automationRuntime.cancelRequested = true;
   if (automationRuntime.timer) clearTimeout(automationRuntime.timer);
   server.close();
+  await stopCloudflareTunnel();
   await Promise.all(Array.from(LIVE_CAPTURES.keys(), (id) => discardLiveCapture(id)));
   await Promise.all(Array.from(SOURCES.keys(), (id) => removeSource(id)));
   process.exit(0);

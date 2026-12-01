@@ -824,6 +824,11 @@ async function saveAutonomySettings() {
     facebookUploadCap: Number($('#autonomy-fb-cap').value),
     remoteAccessEnabled: $('#autonomy-remote-access').value === 'on',
     accessPin: $('#autonomy-access-pin').value,
+    cloudflareAutoStart: $('#cloudflare-autostart').value === 'on',
+    cloudflareMode: $('#cloudflare-mode').value,
+    cloudflareTunnelName: $('#cloudflare-tunnel-name').value.trim(),
+    cloudflareTunnelToken: $('#cloudflare-tunnel-token').value.trim(),
+    cloudflarePublicUrl: $('#cloudflare-public-url').value.trim(),
     privacyStatus: $('#autonomy-privacy').value,
     publishTarget: state.publishTarget,
   };
@@ -838,8 +843,48 @@ async function saveAutonomySettings() {
   $('#youtube-client-secret').value = '';
   $('#meta-app-secret').value = '';
   $('#autonomy-access-pin').value = '';
+  $('#cloudflare-tunnel-token').value = '';
   state.autonomySettingsLoaded = false;
   await refreshAutonomyStatus();
+}
+
+function updateCloudflareModeFields() {
+  const mode = $('#cloudflare-mode').value;
+  $('#cloudflare-extra-fields').hidden = mode === 'quick';
+  $('#cloudflare-name-field').hidden = mode !== 'named';
+  $('#cloudflare-token-field').hidden = mode !== 'token';
+}
+
+function renderCloudflareStatus(status) {
+  const cf = status.cloudflare || {};
+  const cfStatus = $('#cloudflare-status');
+  const cfText = $('#cloudflare-status-text');
+  const cfDetail = $('#cloudflare-detail');
+  const urlRow = $('#cloudflare-url-row');
+  const urlDisplay = $('#cloudflare-public-url-display');
+  cfStatus.className = `autonomy-status${cf.lastError ? ' error' : cf.running ? ' running' : ''}`;
+  if (cf.running && cf.publicUrl) {
+    cfText.textContent = `Running · ${cf.publicUrl}`;
+    cfDetail.textContent = `Mobile URL: ${cf.mobileUrl} · Managed inside Clipper Studio.`;
+  } else if (cf.running && cf.starting) {
+    cfText.textContent = 'Starting Cloudflare Tunnel…';
+    cfDetail.textContent = 'Waiting for Cloudflare to assign your public HTTPS URL.';
+  } else if (cf.running) {
+    cfText.textContent = `Running (${cf.mode || 'tunnel'})`;
+    cfDetail.textContent = 'Cloudflare Tunnel is connected inside Clipper Studio.';
+  } else if (cf.lastError) {
+    cfText.textContent = 'Cloudflare Tunnel failed';
+    cfDetail.textContent = cf.lastError;
+  } else {
+    cfText.textContent = 'Cloudflare Tunnel is stopped.';
+    cfDetail.textContent = 'Clipper starts and stops Cloudflare Tunnel automatically inside one app—no second PowerShell window needed.';
+  }
+  urlRow.hidden = !cf.publicUrl;
+  urlDisplay.textContent = cf.publicUrl || '';
+  $('#cloudflare-start').textContent = cf.running ? 'Restart tunnel' : 'Start tunnel';
+  $('#cloudflare-stop').disabled = !cf.running;
+  $('#cloudflare-copy').disabled = !cf.publicUrl;
+  $('#cloudflare-copy').dataset.url = cf.publicUrl || '';
 }
 
 async function refreshAutonomyStatus() {
@@ -882,9 +927,16 @@ async function refreshAutonomyStatus() {
       $('#autonomy-fb-cap').value = String(status.settings.facebookUploadCap || 28);
       $('#autonomy-remote-access').value = status.settings.remoteAccessEnabled ? 'on' : 'off';
       $('#autonomy-access-pin').placeholder = status.pinRequired ? 'PIN saved · leave blank to keep' : 'Optional PIN for mobile APK';
+      $('#cloudflare-autostart').value = status.settings.cloudflareAutoStart === false ? 'off' : 'on';
+      $('#cloudflare-mode').value = status.settings.cloudflareMode || 'quick';
+      $('#cloudflare-tunnel-name').value = status.settings.cloudflareTunnelName || '';
+      $('#cloudflare-public-url').value = status.settings.cloudflarePublicUrl || '';
+      $('#cloudflare-tunnel-token').placeholder = status.cloudflare?.tokenSet ? 'Token saved · leave blank to keep' : 'Paste Cloudflare tunnel token';
+      updateCloudflareModeFields();
       $('#autonomy-privacy').value = status.settings.privacyStatus;
       state.autonomySettingsLoaded = true;
     }
+    renderCloudflareStatus(status);
     $('#youtube-connect').textContent = status.youtubeConnected ? 'Reconnect YouTube' : 'Connect YouTube';
     $('#youtube-connect').disabled = !status.youtubeOAuthConfigured;
     $('#youtube-disconnect').disabled = !status.youtubeConnected;
@@ -1088,6 +1140,40 @@ $('#autonomy-target-choices').addEventListener('click', (event) => {
 $('#autonomy-start').addEventListener('click', () => { void runAutonomyAction('start'); });
 $('#autonomy-stop').addEventListener('click', () => { void runAutonomyAction('stop'); });
 $('#autonomy-run-now').addEventListener('click', () => { void runAutonomyAction('run'); });
+$('#cloudflare-mode').addEventListener('change', updateCloudflareModeFields);
+$('#cloudflare-start').addEventListener('click', async () => {
+  try {
+    await saveAutonomySettings();
+    const response = await fetch('/api/cloudflare/start', { method: 'POST' });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || 'Could not start Cloudflare Tunnel.');
+    await refreshAutonomyStatus();
+    say('Cloudflare Tunnel is starting inside Clipper Studio.');
+  } catch (error) {
+    say(error.message || 'Could not start Cloudflare Tunnel.');
+  }
+});
+$('#cloudflare-stop').addEventListener('click', async () => {
+  try {
+    const response = await fetch('/api/cloudflare/stop', { method: 'POST' });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || 'Could not stop Cloudflare Tunnel.');
+    await refreshAutonomyStatus();
+    say('Cloudflare Tunnel stopped.');
+  } catch (error) {
+    say(error.message || 'Could not stop Cloudflare Tunnel.');
+  }
+});
+$('#cloudflare-copy').addEventListener('click', async () => {
+  const url = $('#cloudflare-copy').dataset.url || '';
+  if (!url) return;
+  try {
+    await navigator.clipboard.writeText(url);
+    say(`Copied ${url}`);
+  } catch {
+    say(url);
+  }
+});
 window.setInterval(() => { void refreshAutonomyStatus(); }, 5000);
 
 window.addEventListener('beforeunload', () => {

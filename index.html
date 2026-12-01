@@ -248,6 +248,51 @@
                 </label>
               </div>
 
+              <div class="facebook-setup" id="cloudflare-setup">
+                <h3>Cloudflare Tunnel (single app)</h3>
+                <div class="autonomy-status" id="cloudflare-status" aria-live="polite">
+                  <span class="status-dot"></span><span id="cloudflare-status-text">Cloudflare Tunnel is stopped.</span>
+                </div>
+                <p class="autonomy-detail" id="cloudflare-detail">Clipper starts and stops Cloudflare Tunnel automatically inside one app—no second PowerShell window needed.</p>
+                <p class="autonomy-detail" id="cloudflare-url-row" hidden>Public HTTPS URL: <code id="cloudflare-public-url-display"></code></p>
+                <div class="autonomy-grid">
+                  <label class="field-group">
+                    <span class="field-label">TUNNEL ON STARTUP</span>
+                    <select id="cloudflare-autostart">
+                      <option value="on" selected>Auto-start with Clipper</option>
+                      <option value="off">Manual only</option>
+                    </select>
+                  </label>
+                  <label class="field-group">
+                    <span class="field-label">CLOUDFLARE MODE</span>
+                    <select id="cloudflare-mode">
+                      <option value="quick" selected>Quick Tunnel (trycloudflare.com)</option>
+                      <option value="named">Named Tunnel (cloudflared run)</option>
+                      <option value="token">Tunnel Token</option>
+                    </select>
+                  </label>
+                </div>
+                <div id="cloudflare-extra-fields" hidden>
+                  <label class="field-group autonomy-field" id="cloudflare-name-field">
+                    <span class="field-label">TUNNEL NAME</span>
+                    <input id="cloudflare-tunnel-name" type="text" autocomplete="off" placeholder="e.g. clipper-tunnel">
+                  </label>
+                  <label class="field-group autonomy-field" id="cloudflare-token-field" hidden>
+                    <span class="field-label">CLOUDFLARE TUNNEL TOKEN</span>
+                    <input id="cloudflare-tunnel-token" type="password" autocomplete="new-password" placeholder="Paste Cloudflare tunnel token">
+                  </label>
+                  <label class="field-group autonomy-field">
+                    <span class="field-label">PUBLIC HTTPS URL (OPTIONAL)</span>
+                    <input id="cloudflare-public-url" type="url" autocomplete="off" placeholder="https://clipper.yourdomain.com">
+                  </label>
+                </div>
+                <div class="autonomy-actions">
+                  <button class="export-button" id="cloudflare-start" type="button">Start tunnel</button>
+                  <button class="export-button export-button-secondary" id="cloudflare-stop" type="button" disabled>Stop tunnel</button>
+                  <button class="export-button export-button-secondary" id="cloudflare-copy" type="button" disabled>Copy URL</button>
+                </div>
+              </div>
+
               <p class="autonomy-note">Every clip is capped at 30 seconds. Automatic discovery only uses YouTube Live results marked Creative Commons. Clips are scored by audio energy, not by understanding the game or chat. Uploads include source attribution and stay under free-tier API limits (capped at 90 uploads/day and 90 searches/day under YouTube’s 100/day free tier, and 28 Reels/24h per Page under Meta’s 30/24h limit). Check that the stream’s license and game publisher’s terms allow your edits.</p>
               <label class="field-label autonomy-field" id="autonomy-target-label">POST CLIPS TO</label>
               <div class="choice-row choice-row-three" id="autonomy-target-choices" role="group" aria-labelledby="autonomy-target-label">

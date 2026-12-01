@@ -4,13 +4,15 @@ A local tool for capturing YouTube Live or Twitch streams and turning high-energ
 
 ## Run it
 
-From this folder, run:
+Double-click `Start Clipper.cmd` (or run `node server.js` from this folder):
 
 ```powershell
 node server.js
 ```
 
-Then open `http://127.0.0.1:4173` in Chrome or Edge. `npm start` also works if npm is installed. Live-link capture requires `yt-dlp` installed and available in `PATH` (`pip install yt-dlp` if it is missing); set `YT_DLP_PATH` if its executable is elsewhere. YouTube may fetch yt-dlp's JavaScript helper from npm on first capture.
+Then open `http://127.0.0.1:4173` in Chrome or Edge (`Start Clipper.cmd` starts everything hidden and opens the page automatically). `npm start` also works if npm is installed. Live-link capture requires `yt-dlp` installed and available in `PATH` (`pip install yt-dlp` if it is missing); set `YT_DLP_PATH` if its executable is elsewhere. YouTube may fetch yt-dlp's JavaScript helper from npm on first capture.
+
+Clipper Studio also starts and stops Cloudflare Tunnel (`cloudflared`) automatically inside the same app—no second PowerShell window is required. Quick Tunnels (`trycloudflare.com`), Named Tunnels, and Tunnel Tokens can be configured in the **Cloudflare Tunnel (single app)** section; set `CLOUDFLARED_PATH` if `cloudflared.exe` is in a custom location.
 
 On Windows, `start-clipper-hidden.ps1` launches the local server without a console window and avoids starting a second copy if the server is already listening. A shortcut to it in the current user's Startup folder starts Clipper at sign-in. Once autonomous mode has been enabled and saved in Clipper, its settings resume whenever the server launches.
 
