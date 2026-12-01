@@ -1,0 +1,12 @@
+{
+  "appId": "com.clipper.studio.mobile",
+  "appName": "Clipper Mobile",
+  "webDir": "../mobile",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}

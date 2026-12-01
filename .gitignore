@@ -1,0 +1,9 @@
+.clipper-data/
+node_modules/
+mobile-apk/node_modules/
+mobile-apk/android/.gradle/
+mobile-apk/android/build/
+mobile-apk/android/app/build/
+mobile-apk/android/capacitor-cordova-android-plugins/
+mobile-apk/android/app/src/main/assets/public/
+mobile-apk/android/local.properties

@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src *; img-src 'self' data: blob:;">
+  <meta name="theme-color" content="#f6f7fb" id="meta-theme-color">
+  <title>clipper. Mobile</title>
+  <link rel="manifest" href="/mobile/manifest.json">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top App Bar -->
+    <header class="top-bar">
+      <div class="brand-wrap">
+        <div class="brand-badge" aria-hidden="true">✂</div>
+        <div>
+          <div class="brand-title">clipper<span>.</span></div>
+          <div class="conn-line" id="conn-line">
+            <span class="conn-dot" id="conn-dot"></span>
+            <span id="conn-text">Connecting to PC…</span>
+          </div>
+        </div>
+      </div>
+      <div class="top-actions">
+        <span class="auto-pill" id="auto-pill">AUTO OFF</span>
+        <button class="theme-btn scale-btn" id="scale-toggle" type="button" aria-label="Adjust UI size" title="Adjust UI size">Aa</button>
+        <button class="theme-btn" id="theme-toggle" type="button" aria-label="Toggle light or dark mode" title="Switch Light / Dark mode">🌙</button>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Views -->
+    <main class="view-container">
+      <!-- TAB 1: LIVE -->
+      <section id="tab-live" class="tab-view active" aria-label="Live status">
+        <!-- Hero Progress Card -->
+        <article class="m-card hero-card">
+          <div class="hero-top">
+            <span class="state-chip" id="state-chip">○ IDLE</span>
+            <span class="pct-label" id="progress-pct">0%</span>
+          </div>
+          <h1 class="hero-step" id="hero-step">Waiting to start</h1>
+          <p class="hero-sub" id="hero-sub">Ready to discover high-energy GTA Live streams.</p>
+          <div class="progress-track">
+            <div class="progress-fill" id="progress-fill" style="width: 0%"></div>
+          </div>
+          <div class="pipeline-grid" aria-label="Pipeline stages">
+            <div class="pipe-step" data-stage="searching">Find</div>
+            <div class="pipe-step" data-stage="capturing">Capture</div>
+            <div class="pipe-step" data-stage="encoding">Clip</div>
+            <div class="pipe-step" data-stage="uploading">Post</div>
+          </div>
+        </article>
+
+        <!-- Post Clips To (3 Pill Buttons) -->
+        <article class="m-card">
+          <div class="card-label">POST CLIPS TO</div>
+          <div class="pill-group" id="target-group" role="group" aria-label="Post destination">
+            <button type="button" class="pill-btn" data-target="facebook">FB Only</button>
+            <button type="button" class="pill-btn" data-target="youtube">YT Only</button>
+            <button type="button" class="pill-btn" data-target="both">Both</button>
+          </div>
+        </article>
+
+        <!-- Quota & Free-Tier Cap Steppers -->
+        <div class="quota-grid">
+          <article class="m-card quota-card">
+            <div class="quota-head">
+              <span class="card-label">YOUTUBE</span>
+              <span class="free-tag">100 max</span>
+            </div>
+            <div class="quota-value"><strong id="yt-used">0</strong> <span id="yt-cap-label">/ 90 day</span></div>
+            <div class="mini-track"><div class="mini-fill yt-fill" id="yt-bar" style="width: 0%"></div></div>
+            <div class="stepper-row">
+              <button type="button" class="step-btn" data-cap="yt" data-delta="-5" aria-label="Decrease YouTube limit">−5</button>
+              <button type="button" class="step-btn" data-cap="yt" data-delta="-1" aria-label="Decrease YouTube limit by 1">−1</button>
+              <button type="button" class="step-btn" data-cap="yt" data-delta="1" aria-label="Increase YouTube limit by 1">+1</button>
+              <button type="button" class="step-btn" data-cap="yt" data-delta="5" aria-label="Increase YouTube limit">+5</button>
+            </div>
+          </article>
+
+          <article class="m-card quota-card">
+            <div class="quota-head">
+              <span class="card-label">FACEBOOK</span>
+              <span class="free-tag">30 max</span>
+            </div>
+            <div class="quota-value"><strong id="fb-used">0</strong> <span id="fb-cap-label">/ 28 24h</span></div>
+            <div class="mini-track"><div class="mini-fill fb-fill" id="fb-bar" style="width: 0%"></div></div>
+            <div class="stepper-row">
+              <button type="button" class="step-btn" data-cap="fb" data-delta="-5" aria-label="Decrease Facebook limit">−5</button>
+              <button type="button" class="step-btn" data-cap="fb" data-delta="-1" aria-label="Decrease Facebook limit by 1">−1</button>
+              <button type="button" class="step-btn" data-cap="fb" data-delta="1" aria-label="Increase Facebook limit by 1">+1</button>
+              <button type="button" class="step-btn" data-cap="fb" data-delta="5" aria-label="Increase Facebook limit">+5</button>
+            </div>
+          </article>
+        </div>
+
+        <!-- Primary Actions -->
+        <div class="action-grid">
+          <button type="button" class="btn-primary" id="btn-run-once">Run Once Now</button>
+          <button type="button" class="btn-secondary" id="btn-start-auto">Start Auto</button>
+          <button type="button" class="btn-danger" id="btn-stop-bot" disabled>Stop Bot</button>
+        </div>
+      </section>
+
+      <!-- TAB 2: ACTIVITY -->
+      <section id="tab-activity" class="tab-view" aria-label="Activity and connections">
+        <article class="m-card">
+          <div class="card-label">CONNECTED ACCOUNTS</div>
+          <div class="info-row">
+            <span>YouTube Channel</span>
+            <strong id="acc-yt">Checking…</strong>
+          </div>
+          <div class="info-row">
+            <span>Facebook Page</span>
+            <strong id="acc-fb">Checking…</strong>
+          </div>
+          <div class="info-row">
+            <span>YouTube Searches Today</span>
+            <strong id="acc-searches">0 / 90</strong>
+          </div>
+          <div class="info-row">
+            <span>Next Scheduled Scan</span>
+            <strong id="acc-next">—</strong>
+          </div>
+        </article>
+
+        <article class="m-card">
+          <div class="feed-header">
+            <span class="card-label">LIVE FEED</span>
+            <button type="button" class="link-btn" id="clear-feed">Clear</button>
+          </div>
+          <ul class="feed-list" id="feed-list">
+            <li class="feed-empty">Waiting for status updates…</li>
+          </ul>
+        </article>
+      </section>
+
+      <!-- TAB 3: SETUP -->
+      <section id="tab-setup" class="tab-view" aria-label="Remote and bot setup">
+        <article class="m-card">
+          <div class="card-label">PC CONNECTION</div>
+          <label class="field">
+            <span>PC Server URL (Wi-Fi, Tailscale, or Tunnel)</span>
+            <input id="cfg-server-url" type="url" placeholder="http://192.168.1.34:4173" autocomplete="url">
+          </label>
+          <label class="field">
+            <span>Access PIN (if enabled on PC)</span>
+            <input id="cfg-pin" type="password" placeholder="Optional PIN">
+          </label>
+          <button type="button" class="btn-primary full-btn" id="btn-connect-pc">Test &amp; Save Connection</button>
+        </article>
+
+        <article class="m-card">
+          <div class="card-label">UPLOAD CAPS &amp; SCHEDULE</div>
+          <label class="field">
+            <span>YouTube Daily Cap (1–99 · free tier 100)</span>
+            <div class="range-row">
+              <input id="cfg-yt-cap" type="range" min="1" max="99" value="90">
+              <strong id="cfg-yt-cap-val">90</strong>
+            </div>
+          </label>
+          <label class="field">
+            <span>Facebook 24h Cap (1–29 · free tier 30)</span>
+            <div class="range-row">
+              <input id="cfg-fb-cap" type="range" min="1" max="29" value="28">
+              <strong id="cfg-fb-cap-val">28</strong>
+            </div>
+          </label>
+          <div class="two-col">
+            <label class="field">
+              <span>Search Every</span>
+              <select id="cfg-interval">
+                <option value="30">30 min</option>
+                <option value="60">1 hour</option>
+                <option value="120">2 hours</option>
+                <option value="360">6 hours</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Capture Length</span>
+              <select id="cfg-capture">
+                <option value="3">3 min</option>
+                <option value="5">5 min</option>
+                <option value="10">10 min</option>
+                <option value="15">15 min</option>
+                <option value="30">30 min</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Short Length</span>
+              <select id="cfg-duration">
+                <option value="15">15 sec</option>
+                <option value="30">30 sec</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Clips / Stream</span>
+              <select id="cfg-clips">
+                <option value="1">1 clip</option>
+                <option value="2">2 clips</option>
+                <option value="3">3 clips</option>
+              </select>
+            </label>
+          </div>
+          <button type="button" class="btn-primary full-btn" id="btn-save-settings">Save Bot Settings</button>
+        </article>
+
+        <article class="m-card">
+          <div class="card-label">APPEARANCE &amp; SCREEN FIT</div>
+          <div class="pill-group" id="theme-group">
+            <button type="button" class="pill-btn" data-theme="light">☀ Light</button>
+            <button type="button" class="pill-btn" data-theme="dark">🌙 Dark</button>
+          </div>
+          <label class="field scale-field">
+            <span>Display Size (Redmi Note 12 / Custom)</span>
+            <div class="pill-group scale-group" id="scale-group">
+              <button type="button" class="pill-btn" data-scale="compact">Compact</button>
+              <button type="button" class="pill-btn" data-scale="normal">Comfort</button>
+              <button type="button" class="pill-btn" data-scale="large">Large</button>
+              <button type="button" class="pill-btn" data-scale="xl">XL</button>
+            </div>
+          </label>
+        </article>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="Bottom navigation">
+      <button type="button" class="nav-tab active" data-tab="live">
+        <span class="nav-dot">●</span>
+        <span>Live</span>
+      </button>
+      <button type="button" class="nav-tab" data-tab="activity">
+        <span class="nav-dot">◷</span>
+        <span>Activity</span>
+      </button>
+      <button type="button" class="nav-tab" data-tab="setup">
+        <span class="nav-dot">⚙</span>
+        <span>Setup</span>
+      </button>
+    </nav>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

@@ -1,0 +1,15 @@
+{
+  "name": "clipper-studio",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A local-first video highlight clipper for Shorts",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ffmpeg-static": "5.2.0"
+  },
+  "allowScripts": {
+    "ffmpeg-static@5.2.0": true
+  }
+}
