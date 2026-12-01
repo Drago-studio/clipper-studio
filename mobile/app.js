@@ -15,7 +15,7 @@ function defaultServerUrl() {
       return window.location.origin;
     }
   }
-  return 'http://192.168.1.34:4173';
+  return 'https://clipper.umer.host';
 }
 
 const appState = {
