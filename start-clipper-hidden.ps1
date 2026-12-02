@@ -35,7 +35,8 @@ if (-not (Test-ClipperListening $port)) {
   $nodePath = Resolve-NodePath
   $nodeDir = Split-Path -Parent $nodePath
   $cfDir = Join-Path $env:LOCALAPPDATA 'Programs\cloudflared'
-  $extraPaths = @($nodeDir, $cfDir) | Where-Object { $_ -and (Test-Path $_) }
+  $ytDir = Join-Path $env:LOCALAPPDATA 'Programs\yt-dlp'
+  $extraPaths = @($nodeDir, $cfDir, $ytDir) | Where-Object { $_ -and (Test-Path $_) }
   if ($extraPaths.Count -gt 0) {
     $env:PATH = (($extraPaths -join ';') + ';' + $env:PATH)
   }

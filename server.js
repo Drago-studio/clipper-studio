@@ -141,19 +141,27 @@ function getFacebookRedirectUri() {
   return DEFAULT_FACEBOOK_REDIRECT_URI;
 }
 
-function resolveCloudflaredBinary() {
-  if (CLOUDFLARED_BINARY && fs.existsSync(CLOUDFLARED_BINARY)) return CLOUDFLARED_BINARY;
+function resolveToolBinary(envPath, defaultName, folderName, exeName) {
+  if (envPath && fs.existsSync(envPath)) return envPath;
   const localAppData = process.env.LOCALAPPDATA || '';
   const candidates = [
-    path.join(localAppData, 'Programs', 'cloudflared', 'cloudflared.exe'),
-    path.join(localAppData, 'Microsoft', 'WinGet', 'Links', 'cloudflared.exe'),
-    path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'cloudflared', 'cloudflared.exe'),
-    path.join(process.env.ProgramFiles || 'C:\\Program Files', 'cloudflared', 'cloudflared.exe'),
+    path.join(localAppData, 'Programs', folderName, exeName),
+    path.join(localAppData, 'Microsoft', 'WinGet', 'Links', exeName),
+    path.join(process.env['ProgramFiles(x86)'] || `C:\\Program Files (x86)`, folderName, exeName),
+    path.join(process.env.ProgramFiles || 'C:\\Program Files', folderName, exeName),
   ];
   for (const candidate of candidates) {
     if (candidate && fs.existsSync(candidate)) return candidate;
   }
-  return CLOUDFLARED_BINARY || 'cloudflared';
+  return envPath || defaultName;
+}
+
+function resolveCloudflaredBinary() {
+  return resolveToolBinary(CLOUDFLARED_BINARY, 'cloudflared', 'cloudflared', 'cloudflared.exe');
+}
+
+function resolveYtDlpBinary() {
+  return resolveToolBinary(process.env.YT_DLP_PATH || '', YT_DLP_BINARY, 'yt-dlp', 'yt-dlp.exe');
 }
 
 function getCloudflareStatus() {
@@ -635,7 +643,7 @@ async function startLiveCaptureCore(source, fromStart = true) {
     '--output', outputTemplate, '--', source.href,
   ];
   if (source.platform === 'YouTube Live') downloaderArgs.splice(1, 0, '--remote-components', 'ejs:npm');
-  const downloader = spawn(YT_DLP_BINARY, downloaderArgs, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+  const downloader = spawn(resolveYtDlpBinary(), downloaderArgs, { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
   const id = crypto.randomUUID();
   const capture = {
     id,

@@ -2,7 +2,6 @@
 
 const $ = (selector) => document.querySelector(selector);
 const video = $('#source-video');
-const sampleButton = $('#sample-button');
 const fileInput = $('#file-input');
 const dropzone = $('#dropzone');
 const sourceStatus = $('#source-status');
@@ -139,7 +138,6 @@ function setVideoSource(sourceUrl, sourceName, sourceFile = null) {
 function setVideoControlsEnabled(ready) {
   const busy = state.analyzing || state.exporting || state.capturing;
   analyzeButton.disabled = !ready || busy;
-  sampleButton.disabled = busy;
   fileInput.disabled = busy;
   $('#count-select').disabled = busy;
   $('#frame-mode').disabled = busy;
@@ -169,12 +167,6 @@ function onVideoReady() {
     state.autoAnalyze = false;
     window.setTimeout(() => analyzeHighlights(), 0);
   }
-}
-
-function useSample() {
-  if (state.exporting || state.analyzing || state.capturing) return;
-  sampleButton.disabled = true;
-  setVideoSource('/sample', 'provided sample');
 }
 
 function useFile(file) {
@@ -1086,7 +1078,6 @@ video.addEventListener('error', () => {
   setVideoControlsEnabled(false);
 });
 fileInput.addEventListener('change', (event) => useFile(event.target.files[0]));
-sampleButton.addEventListener('click', useSample);
 analyzeButton.addEventListener('click', analyzeHighlights);
 previewButton.addEventListener('click', playSelected);
 $('#start-time').addEventListener('change', updateCandidateRange);
